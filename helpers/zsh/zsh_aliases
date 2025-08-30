@@ -1,0 +1,303 @@
+# ===============================================
+# Conda environment helper suite for Zsh
+# ===============================================
+
+setopt prompt_subst
+
+# -----------------------------------------------
+# Helper: check conda availability
+# -----------------------------------------------
+_cc_check_conda() {
+  if ! command -v conda >/dev/null 2>&1; then
+    echo "Error: 'conda' command not found. Please install Miniconda/Anaconda." >&2
+    return 1
+  fi
+}
+
+# -----------------------------------------------
+# Helper: resolve environment name
+# -----------------------------------------------
+_cc_resolve_env() {
+  if [[ -z "$1" ]]; then
+    echo "Error: environment name required" >&2
+    return 1
+  elif [[ "$1" == "." ]]; then
+    echo "$(basename "$PWD")"
+  else
+    echo "$1"
+  fi
+}
+
+# -----------------------------------------------
+# Helper: parse flags
+# -----------------------------------------------
+_cc_parse_flags() {
+  local args=("$@")
+  local force=0
+  local help=0
+  local rest=()
+
+  for arg in "${args[@]}"; do
+    case "$arg" in
+      -f|--force) force=1 ;;
+      -h|--help) help=1 ;;
+      *) rest+=("$arg") ;;
+    esac
+  done
+
+  echo "$force" "$help" "${rest[@]}"
+}
+
+# -----------------------------------------------
+# Core operations
+# -----------------------------------------------
+
+cc_create() {
+  _cc_check_conda || return 1
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_create [-h|--help] ENV_NAME"
+    echo "Create a conda environment with python=3. Use '.' for current directory."
+    return 0
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  if [[ -z "$env_name" ]]; then
+    echo "Error: environment name required" >&2
+    return 1
+  fi
+  conda create -y -n "$env_name" python=3 || { echo "Error: failed to create environment '$env_name'" >&2; return 1; }
+}
+alias cc_mk='cc_create'
+
+cc_activate() {
+  _cc_check_conda || return 1
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_activate [-h|--help] ENV_NAME"
+    echo "Activate a conda environment. Use '.' for current directory."
+    return 0
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  if [[ -z "$env_name" ]]; then
+    echo "Error: environment name required" >&2
+    return 1
+  fi
+  conda activate "$env_name" || { echo "Error: failed to activate environment '$env_name'" >&2; return 1; }
+}
+alias cc_ac='cc_activate'
+
+cc_delete() {
+  _cc_check_conda || return 1
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_delete [-f|--force] [-h|--help] ENV_NAME"
+    echo "Delete a conda environment. Use '.' for current directory."
+    return 0
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  if [[ -z "$env_name" ]]; then
+    echo "Error: environment name required" >&2
+    return 1
+  fi
+
+  if [[ $force -eq 0 ]]; then
+    read "confirm?Are you sure you want to delete '$env_name'? [y/N] "
+    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+      echo "Deletion cancelled." >&2
+      return 1
+    fi
+  fi
+
+  conda remove -y --all -n "$env_name" || { echo "Error: failed to delete environment '$env_name'" >&2; return 1; }
+}
+alias cc_rm='cc_delete'
+
+cc_base() {
+  _cc_check_conda || return 1
+  local force help
+  read force help <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_base [-h|--help]"
+    echo "Activate base conda environment."
+    return 0
+  fi
+  conda activate base || { echo "Error: failed to activate base environment" >&2; return 1; }
+}
+alias cc_b='cc_base'
+
+cc_list() {
+  _cc_check_conda || return 1
+  local force help
+  read force help <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_list [-h|--help]"
+    echo "List all conda environments."
+    return 0
+  fi
+  conda info -e || { echo "Error: failed to list environments" >&2; return 1; }
+}
+alias cc_ls='cc_list'
+
+# -----------------------------------------------
+# Advanced workflows
+# -----------------------------------------------
+
+cc_reset() {
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_reset [-f|--force] [-h|--help] ENV_NAME"
+    echo "Reset environment: delete, create, activate."
+    return
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  cc_base
+  if [[ $force -eq 1 ]]; then
+    cc_delete -f "$env_name"
+  else
+    cc_delete "$env_name"
+  fi
+  cc_create "$env_name"
+  cc_activate "$env_name"
+}
+alias cc_rs='cc_reset'
+
+cc_recreate() {
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_recreate [-f|--force] [-h|--help] ENV_NAME"
+    echo "Recreate environment: delete + create."
+    return
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  if [[ $force -eq 1 ]]; then
+    cc_delete -f "$env_name"
+  else
+    cc_delete "$env_name"
+  fi
+  cc_create "$env_name"
+}
+alias cc_rc='cc_recreate'
+
+cc_recreate_activate() {
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_recreate_activate [-f|--force] [-h|--help] ENV_NAME"
+    echo "Recreate + activate environment."
+    return
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  if [[ $force -eq 1 ]]; then
+    cc_delete -f "$env_name"
+  else
+    cc_delete "$env_name"
+  fi
+  cc_create "$env_name"
+  cc_activate "$env_name"
+}
+alias cc_rca='cc_recreate_activate'
+
+cc_create_activate() {
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_create_activate [-h|--help] ENV_NAME"
+    echo "Create + activate environment."
+    return
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+  cc_create "$env_name"
+  cc_activate "$env_name"
+}
+
+cc_purge() {
+  local force help
+  read force help <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_purge [-f|--force] [-h|--help]"
+    echo "Delete all environments except base."
+    return
+  fi
+
+  local envs
+  envs=$(conda env list | awk '{print $1}' | grep -v '^#' | grep -v '^base$')
+
+  if [[ -z "$envs" ]]; then
+    echo "No environments to purge."
+    return
+  fi
+
+  for env in $envs; do
+    if [[ $force -eq 1 ]]; then
+      cc_delete -f "$env"
+    else
+      cc_delete "$env"
+    fi
+  done
+}
+alias cc_p='cc_purge'
+
+cc_upgrade() {
+  local force help env_name
+  read force help env_name <<< "$(_cc_parse_flags "$@")"
+  if [[ $help -eq 1 ]]; then
+    echo "Usage: cc_upgrade [-f|--force] [-h|--help] ENV_NAME"
+    echo "Upgrade all packages in environment."
+    return
+  fi
+
+  env_name=$(_cc_resolve_env "$env_name") || return 1
+
+  if [[ $force -eq 0 ]]; then
+    read "confirm?Are you sure you want to upgrade all packages in '$env_name'? [y/N] "
+    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+      echo "Upgrade cancelled."
+      return 1
+    fi
+  fi
+
+  echo "Upgrading packages in '$env_name'..."
+  conda activate "$env_name" || return 1
+  conda update -y --all
+  cc_activate "$env_name"
+}
+alias cc_up='cc_upgrade'
+
+# -----------------------------------------------
+# About / version
+# -----------------------------------------------
+cc_about() {
+  echo "Conda Environment Helper Suite"
+  echo "Version: 1.0"
+  echo
+  echo "Available functions:"
+  echo "  cc_create / cc_mk"
+  echo "  cc_activate / cc_ac"
+  echo "  cc_delete / cc_rm"
+  echo "  cc_base / cc_b"
+  echo "  cc_list / cc_ls"
+  echo "  cc_reset / cc_rs"
+  echo "  cc_recreate / cc_rc"
+  echo "  cc_recreate_activate / cc_rca"
+  echo "  cc_create_activate"
+  echo "  cc_purge / cc_p"
+  echo "  cc_upgrade / cc_up"
+  echo "Flags supported:"
+  echo "  -h / --help  Show usage info"
+  echo "  -f / --force Skip confirmation prompts (where applicable)"
+}
